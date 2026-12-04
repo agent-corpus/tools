@@ -91,32 +91,36 @@ export function parseReadablePlan(body: string): ReadablePlan | undefined {
   let found = false;
   let contentIndent = Infinity;
   for (const { line, number } of markdownLines(body)) {
-    const heading = /^ {0,3}#{1,2}\s+.+/.test(line);
-    if (heading) {
+    const indent = columnAfterPadding(/^[ \t]*/.exec(line)?.[0] ?? "");
+    const nested = indent >= contentIndent;
+    if (!nested && /^ {0,3}#{1,2}\s+.+/.test(line)) {
       section = line.trim();
       contentIndent = Infinity;
       found ||= section === "## Plan";
-    } else if (section === "## Goal") {
-      goal.push(line);
-    } else if (section === "## Plan") {
-      const item = /^( {0,3})(\d{1,9}[.)]|[-+*])(?:([ \t]+)(\S.*))?$/.exec(line.trimEnd());
-      if (!item?.[2]) {
-        if (line.trim() && line.search(/\S/) < contentIndent) contentIndent = Infinity;
-        continue;
-      }
-      const indent = item[1]?.length ?? 0;
-      if (indent >= contentIndent) continue;
-      const markerEnd = indent + item[2].length;
-      let contentStart = markerEnd;
-      for (const char of item[3] ?? " ") contentStart += char === "\t" ? 4 - (contentStart % 4) : 1;
-      const code = contentStart - markerEnd > 4;
-      contentIndent = code ? markerEnd + 1 : contentStart;
-      if (!code && item[4] && /^\d/.test(item[2])) {
-        units.push(parseReadableUnit(item[4], number, units.length + 1));
-      }
+      continue;
+    }
+    if (section === "## Goal") goal.push(line);
+    if (nested) continue;
+
+    const item = /^ {0,3}(\d{1,9}[.)]|[-+*])(?:([ \t]+)(\S.*))?$/.exec(line.trimEnd());
+    if (!item?.[1]) {
+      if (line.trim()) contentIndent = Infinity;
+      continue;
+    }
+    const markerEnd = indent + item[1].length;
+    const contentStart = columnAfterPadding(item[2] ?? " ", markerEnd);
+    const code = contentStart - markerEnd > 4;
+    contentIndent = code ? markerEnd + 1 : contentStart;
+    if (section === "## Plan" && !code && item[3] && /^\d/.test(item[1])) {
+      units.push(parseReadableUnit(item[3], number, units.length + 1));
     }
   }
   return found ? { goal: goal.join("\n").trim(), units } : undefined;
+}
+
+function columnAfterPadding(padding: string, column = 0) {
+  for (const char of padding) column += char === "\t" ? 4 - (column % 4) : 1;
+  return column;
 }
 
 function parseReadableUnit(text: string, line: number, index: number): ReadablePlanUnit {

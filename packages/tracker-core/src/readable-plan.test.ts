@@ -123,3 +123,45 @@ it("counts top-level numbered items while ignoring nested steps and code", () =>
 
   expect(parseReadablePlan(body)?.units.map((unit) => unit.ado?.id)).toEqual([11, 13, 15, 16, 20]);
 });
+
+it.each(["   ", "\t"])(
+  "keeps the outer plan active across a nested heading with %j indentation",
+  (indent) => {
+    const body = [
+      "## Plan",
+      "1. Ship the feature (ADO #11)",
+      "",
+      `${indent}## Notes for the feature`,
+      `${indent}1. Check staging (ADO #12)`,
+      "",
+      "2. Complete the rollout (ADO #22)",
+      "## Notes",
+      "1. Follow-up outside the plan (ADO #23)",
+    ].join("\n");
+
+    expect(parseReadablePlan(body)?.units.map((unit) => unit.ado?.id)).toEqual([11, 22]);
+  },
+);
+
+it("treats headings shallower than list content as outer section changes", () => {
+  const body = [
+    "## Plan",
+    "10. Ship the feature (ADO #11)",
+    "   ## Goal",
+    "Summarize the release.",
+    "   ## Plan",
+    "  1. Archive the release (ADO #22)",
+    "# Appendices",
+    "1. Follow-up outside the plan (ADO #23)",
+  ].join("\n");
+
+  const plan = parseReadablePlan(body);
+  expect(plan?.goal).toBe("Summarize the release.");
+  expect(plan?.units.map((unit) => unit.ado?.id)).toEqual([11, 22]);
+});
+
+it("does not start a plan from a heading inside another section's list", () => {
+  const body = ["## Notes", "- An example", "  ## Plan", "  1. Example item (ADO #11)"].join("\n");
+
+  expect(parseReadablePlan(body)).toBeUndefined();
+});
