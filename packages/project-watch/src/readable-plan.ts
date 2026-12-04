@@ -20,6 +20,7 @@ export interface ObservedReadableUnit extends ReadablePlanUnit {
   status: (typeof unitStatuses)[AdoStateCategory] | "unknown";
   counted: boolean;
   warnings: string[];
+  hierarchyError?: string;
 }
 
 export interface ObservedReadablePlan {
@@ -76,17 +77,71 @@ export async function observeReadablePlan(
       unit.warnings.push(`Duplicate ADO #${unit.ado?.id}; see plan line ${primary.line}`);
     }
   }
-  for (const unit of references.values()) {
+  await applyHierarchy(references, boards);
+  return { goal: plan.goal, units };
+}
+
+const maximumHierarchyReads = 20;
+
+async function applyHierarchy(references: Map<string, ObservedReadableUnit>, boards: AzureBoards) {
+  const items = new Map<string, AdoItem | undefined>();
+  const parentIds = new Map<string, number>();
+  for (const [key, unit] of references) {
     if (!unit.item) continue;
-    const { organization, id, childIds, parentId } = unit.item;
-    const parent = references.get(`${organization}/${parentId}`);
-    if (parent && parent !== unit) flagOverlap(parent, id);
+    items.set(key, unit.item);
+    const { organization, id, childIds } = unit.item;
     for (const childId of childIds) {
-      const child = references.get(`${organization}/${childId}`);
+      const childKey = `${organization}/${childId}`;
+      parentIds.set(childKey, id);
+      const child = references.get(childKey);
       if (child && child !== unit) flagOverlap(unit, childId);
     }
   }
-  return { goal: plan.goal, units };
+
+  let remainingReads = maximumHierarchyReads;
+  for (const unit of references.values()) {
+    if (!unit.item) continue;
+    const { organization, id } = unit.item;
+    const candidates = new Set(
+      [...references.keys()].filter(
+        (key) => key.startsWith(`${organization}/`) && key !== `${organization}/${id}`,
+      ),
+    );
+    const seen = new Set([id]);
+    let parentId = unit.item.parentId ?? parentIds.get(`${organization}/${id}`);
+    while (parentId && candidates.size) {
+      if (seen.has(parentId)) {
+        unit.hierarchyError = `Azure DevOps reported a hierarchy cycle at ADO #${parentId}`;
+        break;
+      }
+      seen.add(parentId);
+      const key = `${organization}/${parentId}`;
+      const parent = references.get(key);
+      if (parent) {
+        flagOverlap(parent, id);
+        candidates.delete(key);
+        if (!candidates.size) break;
+      }
+
+      if (!items.has(key) && !parentIds.has(key)) {
+        if (remainingReads === 0) {
+          unit.hierarchyError = `Azure DevOps hierarchy lookup limit reached at ADO #${parentId}`;
+          break;
+        }
+        remainingReads--;
+        try {
+          items.set(key, await boards.readItem(parentId, organization));
+        } catch {
+          items.set(key, undefined);
+        }
+      }
+      if (items.has(key) && !items.get(key) && !parentIds.has(key)) {
+        unit.hierarchyError = `Azure DevOps ancestry unavailable at ADO #${parentId}`;
+        break;
+      }
+      parentId = items.get(key)?.parentId ?? parentIds.get(key);
+    }
+  }
 }
 
 function flagOverlap(parent: ObservedReadableUnit, childId: number) {

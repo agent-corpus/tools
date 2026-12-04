@@ -89,16 +89,31 @@ export function parseReadablePlan(body: string): ReadablePlan | undefined {
   const goal: string[] = [];
   let section = "";
   let found = false;
+  let contentIndent = Infinity;
   for (const { line, number } of markdownLines(body)) {
     const heading = /^ {0,3}#{1,2}\s+.+/.test(line);
     if (heading) {
       section = line.trim();
+      contentIndent = Infinity;
       found ||= section === "## Plan";
     } else if (section === "## Goal") {
       goal.push(line);
     } else if (section === "## Plan") {
-      const item = /^ {0,3}\d+[.)][ \t]+(\S.*)$/.exec(line.trimEnd());
-      if (item?.[1]) units.push(parseReadableUnit(item[1], number, units.length + 1));
+      const item = /^( {0,3})(\d{1,9}[.)]|[-+*])(?:([ \t]+)(\S.*))?$/.exec(line.trimEnd());
+      if (!item?.[2]) {
+        if (line.trim() && line.search(/\S/) < contentIndent) contentIndent = Infinity;
+        continue;
+      }
+      const indent = item[1]?.length ?? 0;
+      if (indent >= contentIndent) continue;
+      const markerEnd = indent + item[2].length;
+      let contentStart = markerEnd;
+      for (const char of item[3] ?? " ") contentStart += char === "\t" ? 4 - (contentStart % 4) : 1;
+      const code = contentStart - markerEnd > 4;
+      contentIndent = code ? markerEnd + 1 : contentStart;
+      if (!code && item[4] && /^\d/.test(item[2])) {
+        units.push(parseReadableUnit(item[4], number, units.length + 1));
+      }
     }
   }
   return found ? { goal: goal.join("\n").trim(), units } : undefined;
@@ -106,11 +121,20 @@ export function parseReadablePlan(body: string): ReadablePlan | undefined {
 
 function parseReadableUnit(text: string, line: number, index: number): ReadablePlanUnit {
   const unit = { id: `plan-${index}`, title: text, line };
-  const suffix = /(?:^|\s)(\((?:\[)?ADO\s+#.+\)\s*)$/i.exec(text);
-  if (!suffix?.[1]) return unit;
-  unit.title = text.slice(0, suffix.index).trimEnd() || text;
-  const plain = /^\(ADO #([1-9]\d*)\)$/i.exec(suffix[1]);
-  const linked = /^\(\[ADO #([1-9]\d*)\]\(([^\s]+)\)\)$/i.exec(suffix[1]);
+  const markers = [...text.matchAll(/(?:^|\s)\((?:\[)?ADO[ \t]+#/gi)];
+  const marker = markers.at(-1);
+  if (!marker) return unit;
+  const suffix = text.slice(marker.index).trimStart();
+  const plain = /^\(ADO #([1-9]\d*)\)$/i.exec(suffix);
+  const linked = /^\(\[ADO #([1-9]\d*)\]\(([^\s]+)\)\)$/i.exec(suffix);
+  if (
+    !plain &&
+    !linked &&
+    /^\((?:ADO #[^()]*|\[ADO #[^\]]*\]\(\S*?\))\)[ \t]*[^)\]\s]/i.test(suffix)
+  ) {
+    return unit;
+  }
+  unit.title = text.slice(0, marker.index).trimEnd() || text;
   const id = Number(plain?.[1] ?? linked?.[1]);
   if (Number.isSafeInteger(id) && id > 0) {
     if (plain) return { ...unit, ado: { id } };

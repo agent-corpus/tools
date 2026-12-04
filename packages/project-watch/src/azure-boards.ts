@@ -71,11 +71,7 @@ export class AzureBoards {
 
   async item(reference: AdoReference): Promise<AdoItem> {
     const organization = reference.link?.organization;
-    const key = `${organization ?? ""}/${reference.id}`;
-    const pending = this.items.get(key) ?? this.fetchItem(reference.id, organization);
-    this.items.set(key, pending);
-    const item = await pending;
-    this.items.set(`${item.organization}/${item.id}`, pending);
+    const item = await this.readItem(reference.id, organization);
     const linkedProject = reference.link?.project;
     if (linkedProject && linkedProject.toLowerCase() !== item.project.toLowerCase()) {
       // Work item URLs can use a project name or GUID. Confirm any alias before accepting it.
@@ -95,6 +91,15 @@ export class AzureBoards {
         throw new InvalidAdoLink("Invalid Azure DevOps link: project does not match the work item");
       }
     }
+    return item;
+  }
+
+  async readItem(id: number, organization?: string): Promise<AdoItem> {
+    const key = `${organization ?? ""}/${id}`;
+    const pending = this.items.get(key) ?? this.fetchItem(id, organization);
+    this.items.set(key, pending);
+    const item = await pending;
+    this.items.set(`${item.organization}/${item.id}`, pending);
     return item;
   }
 

@@ -69,3 +69,57 @@ it.each([
     },
   ]);
 });
+
+it("reads the final reference and keeps earlier ADO mentions in the title", () => {
+  const body = [
+    "## Plan",
+    "1. Replace the exporter (ADO #11) with the new one (ADO #12)",
+    "2. Describe the exporter (ADO #11), then update the report",
+    "3. Replace ([ADO #11](https://dev.azure.com/example/Project/_workitems/edit/11)) with the documented exporter ([ADO #12](https://dev.azure.com/example/Project/_workitems/edit/12))",
+  ].join("\n");
+
+  expect(parseReadablePlan(body)?.units).toMatchObject([
+    { title: "Replace the exporter (ADO #11) with the new one", ado: { id: 12 } },
+    { title: "Describe the exporter (ADO #11), then update the report" },
+    {
+      title:
+        "Replace ([ADO #11](https://dev.azure.com/example/Project/_workitems/edit/11)) with the documented exporter",
+      ado: { id: 12, link: { project: "Project" } },
+    },
+  ]);
+  expect(parseReadablePlan(body)?.units[1]?.ado).toBeUndefined();
+});
+
+it.each([
+  "(ADO #)",
+  "(ADO #12",
+  "([ADO #12](https://dev.azure.com/example/Project/_workitems/edit/12)",
+  "([ADO #]())",
+])("reports a malformed trailing reference: %s", (suffix) => {
+  expect(parseReadablePlan(`## Plan\n1. Implement ${suffix}`)?.units[0]).toMatchObject({
+    title: "Implement",
+    error: "Invalid Azure DevOps reference on plan line 2",
+  });
+});
+
+it("counts top-level numbered items while ignoring nested steps and code", () => {
+  const body = [
+    "## Plan",
+    "1. Publish the release (ADO #11)",
+    "   1. Check staging (ADO #12)",
+    "  2. Document follow-up (ADO #13)",
+    "     1. Check formatting (ADO #14)",
+    "10. Deploy with a two-digit marker (ADO #15)",
+    "   3. Three spaces is shallower than this list item's content (ADO #16)",
+    "- Supplement",
+    "  1. Optional check (ADO #17)",
+    "   1. Another optional check (ADO #18)",
+    "",
+    "     1. Code example (ADO #19)",
+    "4. Finish the release (ADO #20)",
+    "5.",
+    "   1. Nested under an empty item (ADO #21)",
+  ].join("\n");
+
+  expect(parseReadablePlan(body)?.units.map((unit) => unit.ado?.id)).toEqual([11, 13, 15, 16, 20]);
+});

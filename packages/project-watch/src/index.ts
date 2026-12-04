@@ -232,12 +232,14 @@ export async function dashboard() {
       return {
         ...p,
         units,
-        completed: countedUnits.filter((u) => u.status === "done").length,
+        completed: countedUnits.filter(
+          (u) => u.status === "done" && !("hierarchyError" in u && u.hierarchyError),
+        ).length,
         total: countedUnits.length,
         stale:
           !!p.error ||
           Object.keys(p.prErrors).length > 0 ||
-          !!readableUnits?.some((u) => u.error) ||
+          !!readableUnits?.some((u) => u.error || u.hierarchyError) ||
           !p.observedAt ||
           Date.now() - Date.parse(p.observedAt) > 180000,
         tasks: tasks.filter((t) => t.project === p.id),
@@ -256,6 +258,7 @@ export async function dashboard() {
           ...(readableUnits ?? []).flatMap((unit) => {
             const details = [
               ...(unit.error ? [unit.error] : []),
+              ...(unit.hierarchyError ? [unit.hierarchyError] : []),
               ...unit.warnings,
               ...(unit.item?.unresolvedPrArtifacts.map(
                 (artifact) => `GitHub PR artifact has no repository URL: ${artifact}`,

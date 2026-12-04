@@ -237,4 +237,18 @@ it("collects Azure Boards progress and independent GitHub evidence through a reg
   const unavailable = (await dashboard()).projects[0];
   expect(unavailable).toMatchObject({ completed: 0, total: 8, stale: true });
   expect(unavailable?.units[1]).toMatchObject({ status: "unknown", counted: true });
+
+  items[11] = item(11, "Released");
+  items[12] = { ...item(12, "Released"), parentId: 20 };
+  vi.spyOn(AzureBoards.prototype, "readItem").mockRejectedValue(new Error("Unavailable"));
+  await refresh();
+  const incompleteHierarchy = (await dashboard()).projects[0];
+  expect(incompleteHierarchy).toMatchObject({ completed: 1, total: 9, stale: true });
+  expect(incompleteHierarchy?.units[1]).toMatchObject({
+    status: "done",
+    hierarchyError: expect.stringContaining("ADO #20"),
+  });
+  expect(
+    incompleteHierarchy?.attention.some(({ detail }) => detail.includes("ancestry unavailable")),
+  ).toBe(true);
 });

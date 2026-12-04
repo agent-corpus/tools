@@ -142,9 +142,10 @@ The issue supplies the list of units. Azure Boards supplies item titles, types, 
 and state categories. Only the `Completed` category earns completion credit.
 Missing references, invalid links, unavailable items, and unavailable state metadata
 leave units visible as unknown. Distinct unknown units count in the total. Duplicate
-references to the same item and listed parents of listed children remain visible with
-a warning. The first available observation represents each duplicated item, and an
-overlapping parent is excluded from the progress total.
+references to the same item and listed ancestors of listed descendants remain visible
+with a warning. The first available observation represents each duplicated item.
+Overlapping ancestors are excluded from the progress total. If the collector cannot
+verify a unit's ancestry, the unit stays in the total and earns no completion credit.
 
 Project Watch reads checks and review submissions for explicit GitHub PR URLs found
 in the issue body or work item links. If Azure Boards supplies an artifact ID without a
