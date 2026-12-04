@@ -5,6 +5,9 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+
+export * from "./readable-plan.js";
+
 export const identifier = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/);
 export const link = z
   .string()
@@ -77,6 +80,10 @@ export const planSchema = z
     for (const id of ids) visit(id);
   });
 export type Plan = z.infer<typeof planSchema>;
+export function hasPlanBlock(body: string) {
+  return body.split(/\r?\n/).some((line) => line.trimEnd() === "```tracking-plan");
+}
+
 export function parsePlan(body: string): Plan {
   const blocks: string[] = [];
   let lines: string[] | undefined;
@@ -154,18 +161,19 @@ export function args() {
 export function output(v: unknown) {
   process.stdout.write(`${JSON.stringify(v)}\n`);
 }
-export function usage(name: string, commands: string[]) {
+export function usage(name: string, commands: string[], notes?: string) {
   const manifest = {
     name,
     commands,
     environment: ["TRACKER_HOME", "GITHUB_TOKEN", "GH_TOKEN"],
     exitCodes: { 0: "success", 1: "failure" },
     format: "JSON; follow emits NDJSON",
+    ...(notes ? { notes } : {}),
   };
   if (process.argv.includes("--json")) output(manifest);
   else
     process.stdout.write(
-      `# ${name}\n\n${commands.map((c) => `- ${name} ${c}`).join("\n")}\n\nUse --home PATH to isolate state (default: ~/.agent-corpus/trackers).\nAuthenticate GitHub with GITHUB_TOKEN, GH_TOKEN, or gh auth login.\nResults are JSON; --follow emits NDJSON. Exit codes: 0 success, 1 failure.\n`,
+      `# ${name}\n\n${commands.map((c) => `- ${name} ${c}`).join("\n")}\n\nUse --home PATH to isolate state (default: ~/.agent-corpus/trackers).\nAuthenticate GitHub with GITHUB_TOKEN, GH_TOKEN, or gh auth login.\n${notes ? `${notes}\n` : ""}Results are JSON; --follow emits NDJSON. Exit codes: 0 success, 1 failure.\n`,
     );
 }
 export async function main(fn: () => Promise<void>) {

@@ -13,7 +13,7 @@ repositories, agent instructions, private issue conventions, or domain model.
 The public [tracking plan contract](tracking-plan-v1.md) is owned by `tracker-core`.
 The board accepts this normalized data without requiring a GitHub issue: register a local JSON file
 with `project-watch add plan.json`. The built-in GitHub reader is an optional source integration
-for issues that explicitly embed this public contract.
+for issues that explicitly embed this public contract or use the [readable issue format](#readable-github-issues).
 
 A consumer owns its source formats and mapping into this contract. A consumer-specific adapter
 can read its issues, apply its conventions, and write a validated JSON plan for the tools to observe.
@@ -43,7 +43,7 @@ belong in the consuming organization's repositories.
 
 ## Contract
 
-Tracking issues contain exactly one fenced `tracking-plan` JSON block. Version 1
+A version 1 tracking issue contains exactly one fenced `tracking-plan` JSON block. Version 1
 contains id, name, description, units, and decisions. Units have stable IDs,
 status, dependencies, explicit approval and evidence links. Reject duplicate IDs,
 unknown dependencies, cycles, unknown versions, and malformed data.
@@ -111,7 +111,47 @@ Local files can hold plain JSON or Markdown with the fenced contract.
 Keep them at a stable absolute location; registration resolves relative paths immediately.
 A removed project leaves its source unchanged. Historical events remain in the local activity log.
 The issue body owns the plan. Comments contribute to issue revisions but never override plan intent.
-Prose-only tracking issues show an actionable format error until they are migrated deliberately.
+Issues without a supported plan format show a format error. The `validate --file`
+command and local registrations use version 1. GitHub registrations also accept the
+readable issue format below.
+
+## Readable GitHub issues
+
+Use a `## Goal` section and a `## Plan` section with one numbered line per unit.
+The plan can start empty. If the issue has a fenced version 1 block, that block takes precedence.
+
+```markdown
+## Goal
+
+Verify that the deployment workflow can be run by the release team.
+
+## Plan
+
+1. Publish deployment instructions (ADO #21)
+2. Observe a deployment ([ADO #22](https://dev.azure.com/example/ExampleProject/_workitems/edit/22))
+```
+
+Project Watch runs the Azure CLI and its `azure-devops` extension in read-only mode.
+Sign in with the Azure CLI and put its executable on `PATH`. Run the collector in
+WSL if your Windows installation only provides the `az.cmd` launcher.
+Set the Azure CLI's default DevOps organization to resolve plain IDs. Linked IDs use
+the organization and project in their URL. The collector checks that the link identifies
+the displayed item and that the item belongs to the linked project.
+
+The issue supplies the list of units. Azure Boards supplies item titles, types, states,
+and state categories. Only the `Completed` category earns completion credit.
+Missing references, invalid links, unavailable items, and unavailable state metadata
+leave units visible as unknown. Distinct unknown units count in the total. Duplicate
+references to the same item and listed parents of listed children remain visible with
+a warning. The first available observation represents each duplicated item, and an
+overlapping parent is excluded from the progress total.
+
+Project Watch reads checks and review submissions for explicit GitHub PR URLs found
+in the issue body or work item links. If Azure Boards supplies an artifact ID without a
+GitHub URL, the unit shows that reference in its diagnostics. Include the full PR URL
+in the issue or as a work item hyperlink to collect its evidence. GitHub checks and
+reviews are observations. Completion comes from the work item's Azure DevOps state category.
+A readable plan supplies no approval or execution readiness.
 
 ## Generic tools
 

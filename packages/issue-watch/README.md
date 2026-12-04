@@ -1,6 +1,8 @@
 # @agent-corpus/issue-watch
 
-GitHub issue snapshots and change events.
+GitHub issue snapshots and change events. Snapshots of readable tracking issues include
+their parsed Markdown plan and explicit PR links from the issue body. Use Project Watch
+to fetch Azure Boards work items and GitHub PR evidence.
 
 See [the setup and operations guide](https://github.com/agent-corpus/tools/blob/main/docs/live-trackers.md) and [the plan contract](https://github.com/agent-corpus/tools/blob/main/docs/tracking-plan-v1.md).
 

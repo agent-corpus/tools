@@ -18,7 +18,11 @@ await main(async () => {
   if (values.home) process.env.TRACKER_HOME = values.home;
   const [cmd, url] = positionals;
   if (cmd === "usage" || !cmd) {
-    usage("issue-watch", ["status URL", "watch URL [--follow] [--interval seconds]"]);
+    usage(
+      "issue-watch",
+      ["status URL", "watch URL [--follow] [--interval seconds]"],
+      "Issues with a numbered Markdown Plan include parsed work item references and explicit GitHub PR URLs.",
+    );
     return;
   }
   if (!url || !["status", "watch"].includes(cmd)) throw new Error("Use issue-watch usage");

@@ -12,12 +12,16 @@ import {
 } from "@agent-corpus/pr-watch";
 import { reports } from "@agent-corpus/task-report";
 import { type Plan, parsePlan, planSchema, readState, transact } from "@agent-corpus/tracker-core";
+import { AzureBoards } from "./azure-boards.js";
+import { type ObservedReadablePlan, observeReadablePlan } from "./readable-plan.js";
+
 export interface Project {
   id: string;
   source: string;
   kind: "issue" | "file";
   name: string;
   plan?: Plan;
+  readablePlan?: ObservedReadablePlan;
   revision?: string;
   observedAt?: string;
   error?: string;
@@ -89,18 +93,25 @@ async function collect() {
   const current = await state();
   let client: GithubClient | undefined;
   const cache = new Map<string, Snapshot>();
+  const boards = new AzureBoards();
   for (const original of current.projects) {
     let next: Project = { ...original, error: undefined };
     const changes: Event[] = [];
     try {
-      let plan: Plan, revision: string;
+      let plan: Plan | undefined;
+      let readablePlan: ObservedReadablePlan | undefined;
+      let issuePrs: string[] = [];
+      let revision: string;
       if (original.kind === "issue") {
         if (Date.now() < retryAt)
           throw new Error(`GitHub rate limited; retry after ${new Date(retryAt).toISOString()}`);
         client ??= new GithubClient({ token: await resolveToken() });
         const issue = await observeIssue(original.source, client);
         next.name = issue.title;
-        plan = parsePlan(issue.body);
+        if (issue.readablePlan) {
+          readablePlan = await observeReadablePlan(issue.readablePlan, boards);
+          issuePrs = issue.readablePlan.prs;
+        } else plan = parsePlan(issue.body);
         revision = issue.revision;
       } else {
         const body = await readFile(original.source, "utf8");
@@ -112,7 +123,8 @@ async function collect() {
       next = {
         ...next,
         plan,
-        name: plan.name,
+        readablePlan,
+        name: plan?.name ?? next.name,
         revision,
         observedAt: new Date().toISOString(),
         prs: {},
@@ -126,7 +138,31 @@ async function collect() {
           at: next.observedAt as string,
           source: original.source,
         });
-      for (const url of new Set(plan.units.flatMap((u) => u.prs))) {
+      for (const unit of readablePlan?.units ?? []) {
+        const before = original.readablePlan?.units.find((u) => u.id === unit.id);
+        if (
+          unit.ado &&
+          before?.ado?.id === unit.ado.id &&
+          before.ado.link?.organization === unit.ado.link?.organization &&
+          (before.item?.state !== unit.item?.state ||
+            before.category !== unit.category ||
+            before.error !== unit.error)
+        ) {
+          changes.push({
+            id: randomUUID(),
+            project: original.id,
+            title: `${unit.title}: ${unit.category ? unit.item?.state : "unknown"}`,
+            at: next.observedAt as string,
+            source: unit.item?.url ?? unit.ado.link?.url ?? original.source,
+          });
+        }
+      }
+      const prs = new Set([
+        ...(plan?.units.flatMap((u) => u.prs) ?? []),
+        ...issuePrs,
+        ...(readablePlan?.units.flatMap((u) => u.item?.prs ?? []) ?? []),
+      ]);
+      for (const url of prs) {
         try {
           if (Date.now() < retryAt)
             throw new Error(`GitHub rate limited; retry after ${new Date(retryAt).toISOString()}`);
@@ -141,7 +177,10 @@ async function collect() {
             !before ||
             before.headSha !== snapshot.headSha ||
             before.state !== snapshot.state ||
-            before.checks.state !== snapshot.checks.state
+            before.checks.state !== snapshot.checks.state ||
+            (readablePlan &&
+              (JSON.stringify(before.checks.failing) !== JSON.stringify(snapshot.checks.failing) ||
+                JSON.stringify(before.reviews) !== JSON.stringify(snapshot.reviews)))
           )
             changes.push({
               id: randomUUID(),
@@ -175,15 +214,30 @@ export async function dashboard() {
   return {
     ...s,
     projects: s.projects.map((p) => {
-      const units = p.plan ? readiness(p.plan) : [];
+      const readableUnits = p.readablePlan?.units;
+      const units = p.plan
+        ? readiness(p.plan)
+        : (readableUnits ?? []).map((unit) => ({
+            ...unit,
+            approval: "unknown" as const,
+            dependsOn: [],
+            evidence: unit.item ? [unit.item.url] : unit.ado?.link ? [unit.ado.link.url] : [],
+            prs: unit.item?.prs ?? [],
+            outcome: "",
+            verification: "",
+            canStart: false,
+            dependenciesSatisfied: true,
+          }));
+      const countedUnits = readableUnits?.filter((u) => u.counted) ?? units;
       return {
         ...p,
         units,
-        completed: units.filter((u) => u.status === "done").length,
-        total: units.length,
+        completed: countedUnits.filter((u) => u.status === "done").length,
+        total: countedUnits.length,
         stale:
           !!p.error ||
           Object.keys(p.prErrors).length > 0 ||
+          !!readableUnits?.some((u) => u.error) ||
           !p.observedAt ||
           Date.now() - Date.parse(p.observedAt) > 180000,
         tasks: tasks.filter((t) => t.project === p.id),
@@ -199,6 +253,22 @@ export async function dashboard() {
                 },
               ]
             : []),
+          ...(readableUnits ?? []).flatMap((unit) => {
+            const details = [
+              ...(unit.error ? [unit.error] : []),
+              ...unit.warnings,
+              ...(unit.item?.unresolvedPrArtifacts.map(
+                (artifact) => `GitHub PR artifact has no repository URL: ${artifact}`,
+              ) ?? []),
+            ];
+            return details.map((detail, index) => ({
+              id: `${unit.id}-${index}`,
+              title: unit.title,
+              detail,
+              source: unit.item?.url ?? unit.ado?.link?.url ?? p.source,
+              type: "Source",
+            }));
+          }),
           ...Object.entries(p.prErrors).map(([url, error]) => ({
             id: url,
             title: "PR observation failed",

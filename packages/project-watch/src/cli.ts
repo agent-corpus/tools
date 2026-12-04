@@ -54,15 +54,19 @@ await main(async () => {
     }
   } else if (cmd && cmd !== "usage") throw new Error("Use project-watch usage");
   else
-    usage("project-watch", [
-      "validate --file PLAN_JSON_OR_MARKDOWN",
-      "add ISSUE_URL|PLAN_FILE",
-      "remove ID",
-      "refresh",
-      "status",
-      "brief",
-      "seen",
-      "events [--since ISO] [--follow]",
-      "watch --follow [--interval seconds]",
-    ]);
+    usage(
+      "project-watch",
+      [
+        "validate --file PLAN_JSON_OR_MARKDOWN",
+        "add ISSUE_URL|PLAN_FILE",
+        "remove ID",
+        "refresh",
+        "status",
+        "brief",
+        "seen",
+        "events [--since ISO] [--follow]",
+        "watch --follow [--interval seconds]",
+      ],
+      "GitHub issues support version 1 or a numbered Markdown Plan. Install the Azure CLI azure-devops extension for live work item progress. Plain ADO references use the Azure CLI default organization.",
+    );
 });

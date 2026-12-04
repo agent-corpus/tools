@@ -43,3 +43,34 @@ it("detects comment-only changes while ignoring observation time", async () => {
   body = "Changed";
   expect((await observeIssue(first.url, client)).revision).not.toBe(first.revision);
 });
+
+it("extracts PR evidence from a readable plan issue body and preserves fenced plan precedence", async () => {
+  const url = "https://github.com/owner/repo/issues/7";
+  let body = [
+    "## Plan",
+    "1. Build it (ADO #7)",
+    "## Links",
+    "[Open PR](https://github.com/Owner/Repo/pull/10)",
+    "https://github.com/owner/repo/pull/10#issuecomment-12",
+    "<https://github.com/another/repo/pull/12>",
+    "```md",
+    "https://github.com/owner/repo/pull/99",
+    "```",
+  ].join("\n");
+  const client = new GithubClient({
+    fetch: async (url) =>
+      Response.json(
+        String(url).includes("/comments")
+          ? [{ id: 1, body: "https://github.com/owner/repo/pull/98" }]
+          : { html_url: url, title: "Plan", body, state: "open", labels: [] },
+      ),
+  });
+  const issue = await observeIssue(url, client);
+  expect(issue.readablePlan?.prs).toEqual([
+    "https://github.com/owner/repo/pull/10",
+    "https://github.com/another/repo/pull/12",
+  ]);
+  expect(issue.readablePlan?.units[0]?.ado?.id).toBe(7);
+  body += "\n```tracking-plan\nbroken\n```";
+  expect((await observeIssue(url, client)).readablePlan).toBeUndefined();
+});
