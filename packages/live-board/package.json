@@ -45,8 +45,8 @@
     "live-board": "dist/cli.js"
   },
   "devDependencies": {
-    "vite": "^8.4.0",
-    "@playwright/test": "^1.65.1"
+    "vite": "^8.4.1",
+    "@playwright/test": "^1.65.2"
   },
   "repository": {
     "type": "git",
