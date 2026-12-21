@@ -16,6 +16,7 @@ Every tool follows the same principles:
 - **Machine-first output.** Structured output on stdout (NDJSON/JSON), diagnostics on stderr,
   documented exit codes.
 - **Few dependencies.** Prefer the Node standard library.
+- **[ReMynd](https://remyndai.com)** - Desktop app that gives your computer local photographic memory for you and your AI agents. Works with Claude Code, Codex, or any MCP agent on the free plan; local transcription and zero-retention cloud AI endpoints.
 
 ## Packages
 
